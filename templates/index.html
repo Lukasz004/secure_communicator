@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+
+{% block head %}
+
+{% endblock %}
+
+{% block body %}
+<div class="main-container">
+            <div class="login-container">
+                <div style="font-weight: bold; font-size: 44px; margin-bottom: 20px;">Zaloguj się</div>
+                <form action="/" method="POST" class="login-form">
+                    <input type="text" class="login-input" name="login" placeholder="login">
+                    <input type="password" class="login-input" name="password" placeholder="hasło">
+                    <a id="regain-password">Odzyskaj hasło</a>
+                    <button type="submit">Zaloguj</button>
+                </form>
+            </div>
+            <div class="register-container">
+                <div>Nie masz konta?</div>
+                <a href="/register" style="text-decoration: underline;color: black;">Zarejestruj się</a>
+            </div>
+        </div>
+{% endblock %}
