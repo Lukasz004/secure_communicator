@@ -10,19 +10,19 @@
         <div style="font-weight: bold; font-size: 44px; margin-bottom: 20px;">Rejestracja</div>
             <form action="/register" method="POST" class="login-form">
                 {% if error == "Mail już istnieje" or error == "Nie podano maila!" %}
-                <div class="input-alert">{{error}}</div>
+                <div class="message message-error">{{error}}</div>
                 {% endif %}
                 <input type="text" class="login-input" name="mail" placeholder="mail">
                 {% if error == "Login już istnieje" or error == "Nie podano loginu!"%}
-                <div class="input-alert">{{error}}</div>
+                <div class="message message-error">{{error}}</div>
                 {% endif %}
                 <input type="text" class="login-input" name="login" placeholder="login">
                 {% if error == "Nie podano hasła!" %}
-                <div class="input-alert">{{error}}</div>
+                <div class="message message-error">{{error}}</div>
                 {% endif %}
                 <input type="password" class="login-input" name="password" placeholder="hasło">
                 {% if error == "Hasło się nie zgadza"%}
-                <div class="input-alert">{{error}}</div>
+                <div class="message message-error">{{error}}</div>
                 {% endif %}
                 <input type="password" class="login-input" name="retype-password" placeholder="powtórz hasło">
                 <button type="submit">Zarejestruj</button>

@@ -8,6 +8,13 @@
 <div class="main-container">
             <div class="login-container">
                 <div style="font-weight: bold; font-size: 44px; margin-bottom: 20px;">Zaloguj się</div>
+                {% with messages = get_flashed_messages(with_categories=true)%}
+                    {% if messages %}
+                        {% for category, message in messages %}
+                            <div class="message message-{{ category }}">{{ message }}</div>
+                        {% endfor %}
+                    {% endif %}
+                {% endwith %}
                 <form action="/" method="POST" class="login-form">
                     <input type="text" class="login-input" name="login" placeholder="login">
                     <input type="password" class="login-input" name="password" placeholder="hasło">
