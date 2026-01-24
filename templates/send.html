@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+
+{% block head %}
+
+{% endblock %}
+
+{% block body %}
+<div class="main-container">
+    <div class="top-panel">
+        <div class="user-info">
+            <div>Zalogowano jako:</br>{{ current_user.username }}</div>
+            <form action="/logout" method="GET" style="display: contents;">
+                <button type="submit">Wyloguj</button>
+            </form>
+            
+        </div>
+    </div>
+    <div class="content">
+        <div class="center-panel">
+            <form action="/send" method="POST">
+                <div class="panel-top">
+                    <h1 style="margin-left: 10px;">Treść wiadomości</h1>
+                    <button style="margin-left: auto; margin-right: 10px;" type="submit">Wyślij wiadomość</button>
+                </div>
+                <div class="sender-reciver-panel">
+                    <label for="sender" style="font-weight: bold; margin-left: 10px;">DO:</label>
+                    <input name="sender" id="sender">
+                </div>
+                <div class="panel-center">
+                    <textarea name="message-input" class="message-input"></textarea>
+                </div>
+                <div class="panel-bottom">
+                    Załączniki
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -57,6 +57,43 @@ def getUser(id=None, username=None):
             db.close()
     else:
         return None
+    
+def getAllMessages(username):
+    try:
+        db = sqlite3.connect(DATABASE)
+        sql = db.cursor()
+        sql.execute('SELECT sender, msg, id, read FROM messages WHERE reciever=(?)',(username,))
+        rows = sql.fetchall()
+        return rows
+    except:
+        return None
+    finally:
+        db.close()
+
+@app.route('/markAsRead', methods=["POST"])
+@login_required
+def markAsRead():
+    data = request.get_json()
+    msgID = data.get('id')
+
+    try:
+        db = sqlite3.connect(DATABASE)
+        sql = db.cursor()
+        sql.execute('SELECT reciever FROM messages WHERE id=(?)',(msgID,))
+        (reciever,) = sql.fetchone()
+
+        print(reciever, current_user.username)
+        if reciever == current_user.username:
+            sql.execute('UPDATE messages SET read=1 WHERE id=(?)', (msgID,))
+            db.commit()
+        else:
+            return "Brak dostępu", 403
+    except:
+        return "Nie odznaczono wiadomości", 500
+    finally:
+        db.close()
+    
+    return "Odznaczono wiadomość", 200
 
 @app.route('/', methods=['POST', 'GET'])
 def login():
@@ -120,10 +157,30 @@ def logout():
     logout_user()
     return redirect('/')
 
-@app.route('/main')
+@app.route('/main', methods=["GET", "POST"])
 @login_required
 def main():
-    return render_template('main.html')
+    return render_template('main.html', messages=getAllMessages(current_user.username))
+
+@app.route('/send', methods=["POST", "GET"])
+@login_required
+def send():
+    if request.method == "POST":
+        sender = current_user.username
+        reciever = request.form["sender"]
+        msg = request.form["message-input"]
+        try:
+            db = sqlite3.connect(DATABASE)
+            sql = db.cursor()
+            sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, msg))
+            db.commit()
+            return redirect('/main')
+        except:
+            return render_template('send.html')
+        finally:
+            db.close()
+    else:
+        return render_template('send.html')
 
 if __name__ == "__main__":
     print("Initing database...")
@@ -131,6 +188,8 @@ if __name__ == "__main__":
     sql = db.cursor()
     sql.execute('DROP TABLE IF EXISTS users')
     sql.execute('CREATE TABLE users (id NVARCHAR(36) PRIMARY KEY NOT NULL, mail NVARCHAR(256) UNIQUE NOT NULL, login NVARCHAR(30) UNIQUE NOT NULL, password NVARCHAR(64) NOT NULL)')
+    sql.execute('DROP TABLE IF EXISTS messages')
+    sql.execute('CREATE TABLE messages (id INTEGER PRIMARY KEY, sender NVARCHAR(30), reciever NVARCHAR(30), msg TEXT, read INT CHECK(read IN (0,1)))')
     db.commit()
 
     app.run(debug=True)
