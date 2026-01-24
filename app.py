@@ -95,6 +95,32 @@ def markAsRead():
     
     return "Odznaczono wiadomość", 200
 
+@app.route('/delete', methods=["POST"])
+@login_required
+def delete():
+    data = request.get_json()
+    msgID = data.get('id')
+
+    try:
+        db = sqlite3.connect(DATABASE)
+        sql = db.cursor()
+        sql.execute('SELECT reciever FROM messages WHERE id=(?)',(msgID,))
+        (reciever,) = sql.fetchone()
+
+        print(reciever, current_user.username)
+        if reciever == current_user.username:
+            sql.execute('DELETE FROM messages WHERE id=(?)', (msgID,))
+            db.commit()
+        else:
+            return "Brak dostępu", 403
+    except Exception as e:
+        print(e)
+        return "Nie usunieto wiadomości", 500
+    finally:
+        db.close()
+    
+    return "Usunieto wiadomość", 200
+
 @app.route('/', methods=['POST', 'GET'])
 def login():
     if request.method == 'POST':
@@ -167,12 +193,13 @@ def main():
 def send():
     if request.method == "POST":
         sender = current_user.username
-        reciever = request.form["sender"]
+        recievers = request.form["sender"]
         msg = request.form["message-input"]
         try:
             db = sqlite3.connect(DATABASE)
             sql = db.cursor()
-            sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, msg))
+            for reciever in recievers.split(","):
+                sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, msg))
             db.commit()
             return redirect('/main')
         except:

@@ -17,15 +17,18 @@
     </div>
     <div class="content">
         <div class="center-panel">
-            <form action="/send" method="POST">
-                <div class="panel-top">
-                    <h1 style="margin-left: 10px;">Treść wiadomości</h1>
-                    <button style="margin-left: auto; margin-right: 10px;" type="submit">Wyślij wiadomość</button>
-                </div>
-                <div class="sender-reciver-panel">
-                    <label for="sender" style="font-weight: bold; margin-left: 10px;">DO:</label>
-                    <input name="sender" id="sender">
-                </div>
+            <div class="panel-top">
+                <h1 style="margin-left: 10px;">Treść wiadomości</h1>
+                <form action="/main" method="GET" style="display: contents;">
+                    <button type="submit" style="margin-left: auto;">Cofnij</button>
+                </form>
+                <button form="msg-input" style="margin-left: 10px; margin-right: 10px;" type="submit">Wyślij wiadomość</button>
+            </div>
+            <form action="/send" method="POST" id="msg-input">
+            <div class="sender-reciver-panel">
+                <label for="sender" style="font-weight: bold; margin-left: 10px;">DO:</label>
+                <input name="sender" id="sender">
+            </div>
                 <div class="panel-center">
                     <textarea name="message-input" class="message-input"></textarea>
                 </div>
