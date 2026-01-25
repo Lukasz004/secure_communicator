@@ -1,6 +1,9 @@
-from flask import Flask, render_template, url_for, request, redirect, flash
+from flask import Flask, render_template, url_for, request, redirect, flash, send_file
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
 import sqlite3
+import json
+import io
+from base64 import b64encode, b64decode
 from uuid import uuid4
 
 app = Flask(__name__)
@@ -82,7 +85,6 @@ def markAsRead():
         sql.execute('SELECT reciever FROM messages WHERE id=(?)',(msgID,))
         (reciever,) = sql.fetchone()
 
-        print(reciever, current_user.username)
         if reciever == current_user.username:
             sql.execute('UPDATE messages SET read=1 WHERE id=(?)', (msgID,))
             db.commit()
@@ -107,14 +109,12 @@ def delete():
         sql.execute('SELECT reciever FROM messages WHERE id=(?)',(msgID,))
         (reciever,) = sql.fetchone()
 
-        print(reciever, current_user.username)
         if reciever == current_user.username:
             sql.execute('DELETE FROM messages WHERE id=(?)', (msgID,))
             db.commit()
         else:
             return "Brak dostępu", 403
-    except Exception as e:
-        print(e)
+    except:
         return "Nie usunieto wiadomości", 500
     finally:
         db.close()
@@ -129,7 +129,7 @@ def login():
         
         user = getUser(username=login)
         if user is not None and user.password == password:
-            print(login_user(user))
+            login_user(user)
             return redirect('/main')
         else:
             flash("Błędne dane!", "error")
@@ -183,10 +183,55 @@ def logout():
     logout_user()
     return redirect('/')
 
-@app.route('/main', methods=["GET", "POST"])
+@app.route('/main', methods=["GET"])
 @login_required
 def main():
-    return render_template('main.html', messages=getAllMessages(current_user.username))
+    username = current_user.username
+    rows = getAllMessages(username)
+
+    fileNames = getFileNames(rows)
+
+    rows = [list(row) for row in rows]
+    for row in rows:
+        msg = json.loads(row[1])["msg"]
+        row[1] = msg
+    return render_template('main.html', messages=rows, fileNames=fileNames)
+
+def getFileNames(rows):
+    fileNames = []
+    for row in rows:
+        filesInMsg = []
+        files = json.loads(row[1])["files"]
+        for file in files:
+            filesInMsg.append(file["filename"])
+        fileNames.append((filesInMsg, row[2]))
+    
+    return fileNames
+        
+@app.route('/download/<int:msgID>/<filename>')
+@login_required
+def download(msgID, filename):
+    try:
+        db = sqlite3.connect(DATABASE)
+        sql = db.cursor()
+        sql.execute('SELECT reciever, msg FROM messages WHERE id=(?)', (msgID,))
+        reciever, msgjson = sql.fetchone()
+        if reciever == current_user.username:
+            msgjson = json.loads(msgjson)
+            file = next((f["data"] for f in msgjson["files"] if f["filename"] == filename))
+            file = b64decode(file)
+            return send_file(
+                io.BytesIO(file),
+                mimetype=next((f["content_type"] for f in msgjson["files"] if f["filename"] == filename)),
+                as_attachment=True,
+                download_name=filename
+            )
+        else:
+            return "Nie mozna pobrac pliku", 500
+    except:
+        return "Nie mozna pobrac pliku", 500
+    finally:
+        db.close()
 
 @app.route('/send', methods=["POST", "GET"])
 @login_required
@@ -195,11 +240,15 @@ def send():
         sender = current_user.username
         recievers = request.form["sender"]
         msg = request.form["message-input"]
+        files = request.files.getlist('upload-files')
+
+        json_to_db = packIntoJSON(msg, files)
+
         try:
             db = sqlite3.connect(DATABASE)
             sql = db.cursor()
             for reciever in recievers.split(","):
-                sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, msg))
+                sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, json_to_db))
             db.commit()
             return redirect('/main')
         except:
@@ -208,6 +257,27 @@ def send():
             db.close()
     else:
         return render_template('send.html')
+
+def packIntoJSON(msg, files):
+    filesDB = []
+
+    for file in files:
+        if file.filename == '':
+            continue
+        fileBytes = file.read()
+        fileb64 = b64encode(fileBytes).decode('utf-8')
+        filesDB.append({
+            "filename": file.filename,
+            "content_type": file.content_type,
+            "data": fileb64
+        })
+    
+    return json.dumps({
+        "msg": msg,
+        "files": filesDB
+    })
+
+
 
 if __name__ == "__main__":
     print("Initing database...")

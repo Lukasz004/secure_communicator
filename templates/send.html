@@ -24,16 +24,17 @@
                 </form>
                 <button form="msg-input" style="margin-left: 10px; margin-right: 10px;" type="submit">Wyślij wiadomość</button>
             </div>
-            <form action="/send" method="POST" id="msg-input">
-            <div class="sender-reciver-panel">
-                <label for="sender" style="font-weight: bold; margin-left: 10px;">DO:</label>
-                <input name="sender" id="sender">
-            </div>
-                <div class="panel-center">
-                    <textarea name="message-input" class="message-input"></textarea>
+            <form action="/send" method="POST" id="msg-input" enctype="multipart/form-data">
+                <div class="sender-reciver-panel">
+                    <label for="sender" style="font-weight: bold; margin-left: 10px;">DO:</label>
+                    <input name="sender" id="sender">
                 </div>
+                    <div class="panel-center">
+                        <textarea name="message-input" class="message-input"></textarea>
+                    </div>
                 <div class="panel-bottom">
-                    Załączniki
+                    <label for="upload-files">Załączniki:</label>
+                    <input type="file" id="upload-files" name="upload-files" multiple>
                 </div>
             </form>
         </div>

@@ -58,18 +58,22 @@
             <div id="view-message" class="panel-center">
                 Wybierz wiadomość do odczytania
             </div>
-            <div class="panel-bottom">
-                Załączniki
-            </div>
+            {% if fileNames %}
+            <div class="panel-bottom" id="attachments" data-filenames='{{fileNames | tojson | safe }}'></div>
+            {% else %}
+            <div class="panel-bottom" id="attachments"></div>
+            {% endif %}
             
         </div>
     </div>
 </div>
 <script>
+    let msgID = null;
+    const filenames = JSON.parse(document.getElementById('attachments').getAttribute('data-filenames'));
+
     function displayMessage(element){
         const fullText = element.getAttribute('data-full-msg');
-        const msgID = element.getAttribute('data-msgID');
-        document.getElementById('delete-button').setAttribute('data-msgID', msgID);
+        msgID = element.getAttribute('data-msgID');
         document.getElementById('delete-button').style.display = 'block';
         document.getElementById('view-message').innerText = fullText;
         const previews = document.querySelectorAll('.msg-preview');
@@ -84,10 +88,10 @@
             },
             body: JSON.stringify({id: msgID})
         });
+        displayAttachments();
     }
 
     function deleteMessage(element){
-        const msgID = element.getAttribute('data-msgID');
         fetch('/delete', {
             method: "POST",
             headers: {
@@ -96,9 +100,27 @@
             body: JSON.stringify({id: msgID})
         }).then(response => {
             if (response.ok)
+                msgID = null;
                 location.reload();
         });
-        
+        displayAttachments();
     }
+
+    function displayAttachments(){
+        const container = document.getElementById('attachments');
+        if(!msgID || !filenames)
+            container.innerHTML = '';
+        const entry = filenames.find(item => item[1] == msgID);
+        if (entry){
+            container.innerHTML = 'Załączniki:';
+            console.log(entry[0]);
+            entry[0].forEach(name =>{
+               container.insertAdjacentHTML('beforeend', `<a href="/download/${msgID}/${name}">${name}</a> `);
+            });
+        }
+        else
+            document.getElementById('attachments').innerHTML = 'Brak załączników do wiadomości';
+    }
+
 </script>
 {% endblock %}
