@@ -15,16 +15,50 @@
                         {% endfor %}
                     {% endif %}
                 {% endwith %}
-                <form action="/" method="POST" class="login-form">
-                    <input type="text" class="login-input" name="login" placeholder="login">
-                    <input type="password" class="login-input" name="password" placeholder="hasło">
-                    <a id="regain-password">Odzyskaj hasło</a>
-                    <button type="submit">Zaloguj</button>
-                </form>
+                <input type="text" class="login-input" name="login" id="login" placeholder="login">
+                <input type="password" class="login-input" name="password" id="password" placeholder="hasło">
+                <a id="regain-password">Odzyskaj hasło</a>
+                <button onclick="loginUser()">Zaloguj</button>
             </div>
             <div class="register-container">
                 <div>Nie masz konta?</div>
                 <a href="/register" style="text-decoration: underline;color: black;">Zarejestruj się</a>
             </div>
-        </div>
+</div>
+<script type="module" src="{{url_for('static', filename='js/generateKeys.js')}}"></script>
+<script>
+    function loginUser(){
+        function base64ToByte(base64String) {
+            const binaryString = atob(base64String);
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes;
+        }
+
+        const login = document.getElementById('login').value;
+        const password = document.getElementById('password').value;
+
+        fetch(`/getsalt/${login}`).then(response => response.json()).then(data => {
+            const salt = base64ToByte(data.salt[0])
+            generateKeys(password, salt).then(([encryptKey, signKey, salt]) =>{
+            fetch('/', {
+                method: "POST",
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    login: login,
+                    password: signKey,
+                    salt: salt
+                })
+            }).then(response =>{
+                if (response.redirected)
+                    window.location.href = response.url;
+            });
+        });
+        });
+    }
+</script>
 {% endblock %}
