@@ -33,17 +33,19 @@
                             style="font-weight: bold;"
                             onclick="displayMessage(this)"
                             data-full-msg="{{msg}}"
-                            data-msgID={{id}}>
+                            data-msgID={{id}}
+                            data-sender="{{sender}}">
                             <td>{{sender}}</td>
-                            <td>{{msg|truncate(10,killwords=True, end="...")}}</td>
+                            <td class="preview-text">Deszyfrowanie...</td>
                         </tr>
                         {% else %}
                         <tr class="msg-preview"
                             onclick="displayMessage(this)"
                             data-full-msg="{{msg}}"
-                            data-msgID={{id}}>
+                            data-msgID={{id}}
+                            data-sender="{{sender}}">
                             <td>{{sender}}</td>
-                            <td>{{msg|truncate(10,killwords=True, end="...")}}</td>
+                            <td class="preview-text">Deszyfrowanie...</td>
                         </tr>
                         {% endif %}
                     {% endfor %}
@@ -58,8 +60,8 @@
             <div id="view-message" class="panel-center">
                 Wybierz wiadomość do odczytania
             </div>
-            {% if fileNames %}
-            <div class="panel-bottom" id="attachments" data-filenames='{{fileNames | tojson | safe }}'></div>
+            {% if fileNames and nonces %}
+            <div class="panel-bottom" id="attachments" data-filenames='{{fileNames | tojson }}' data-nonces='{{nonces | tojson}}'></div>
             {% else %}
             <div class="panel-bottom" id="attachments"></div>
             {% endif %}
@@ -67,17 +69,56 @@
         </div>
     </div>
 </div>
+<script type="module" src="{{url_for('static', filename='js/decryptMessage.js')}}"></script>
 <script>
     let msgID = null;
     const filenames = JSON.parse(document.getElementById('attachments').getAttribute('data-filenames'));
+    const nonces = JSON.parse(document.getElementById('attachments').getAttribute('data-nonces'));
+    window.addEventListener('load', async () => {
+        if (typeof window.decryptMessage === 'function')
+            await decryptAllPreviews(); 
+    });
+
 
     function clearSessionStorage(){
         sessionStorage.clear();
     }
 
-    function displayMessage(element){
-        const fullText = element.getAttribute('data-full-msg');
+    async function decryptAllPreviews() {
+        const rows = document.querySelectorAll('.msg-preview');
+        
+        for (let row of rows) {
+            const fullEncryptedMsg = row.getAttribute('data-full-msg');
+            const sender = row.getAttribute('data-sender');
+            const currentMsgID = row.getAttribute('data-msgID');
+            
+            const nonceEntry = nonces.find(item => item[1] == currentMsgID);
+            
+            try {
+                let decrypted = await decryptMessage(fullEncryptedMsg, sender, nonceEntry[0]);
+                    
+                if (decrypted.length > 15) {
+                    decrypted = decrypted.substring(0, 15) + "...";
+                }
+                    
+                const previewCell = row.querySelector('.preview-text');
+                if (previewCell) {
+                    previewCell.innerText = decrypted;
+                }
+            } catch (error) {
+                console.error("Błąd deszyfrowania podglądu:", error);
+                const previewCell = row.querySelector('.preview-text');
+                if (previewCell) previewCell.innerText = "Błąd";
+            }
+        }
+    }
+
+    async function displayMessage(element){
+        let fullText = element.getAttribute('data-full-msg');
         msgID = element.getAttribute('data-msgID');
+        const nonce = nonces.find(item => item[1] == msgID);
+        const sender = element.getAttribute('data-sender');
+        fullText = await decryptMessage(fullText, sender, nonce[0]);
         document.getElementById('delete-button').style.display = 'block';
         document.getElementById('view-message').innerText = fullText;
         const previews = document.querySelectorAll('.msg-preview');
@@ -92,10 +133,10 @@
             },
             body: JSON.stringify({id: msgID})
         });
-        displayAttachments();
+        await displayAttachments(sender, nonce[0]);
     }
 
-    function deleteMessage(element){
+    async function deleteMessage(element){
         fetch('/delete', {
             method: "POST",
             headers: {
@@ -107,10 +148,9 @@
                 msgID = null;
                 location.reload();
         });
-        displayAttachments();
     }
 
-    function displayAttachments(){
+    async function displayAttachments(sender, nonce){
         const container = document.getElementById('attachments');
         if(!msgID || !filenames)
             container.innerHTML = '';
@@ -119,32 +159,31 @@
         if (entry) {
             container.innerHTML = 'Załączniki: ';
     
-            entry[0].forEach(name => {
+            entry[0].forEach(async name => {
             const link = document.createElement('a');
         
-            // 2. Ustaw tekst
-            link.textContent = name;
+            link.textContent = await decryptMessage(name, sender, nonce);
         
             link.style.cursor = 'pointer';
             link.style.textDecoration = 'underline';
             link.style.marginRight = '10px';
             link.style.color = "blue";
 
-            link.onclick = () => downloadAttachment(msgID, name);
+            link.onclick = async () => await downloadAttachment(msgID, name, sender, nonce);
         
             container.appendChild(link);
             });
         }
     }
 
-    function downloadAttachment(msgID, name) {
+    async function downloadAttachment(msgID, name, sender, nonce) {
     fetch(`/download/${msgID}/${name}`)
         .then(response => response.json())
-        .then(data => {
+        .then(async data => {
             const a = document.createElement('a');
             a.style.display = 'none';
-            a.href = data.file; 
-            a.download = name;
+            a.href = await decryptMessage(data.file, sender, nonce); 
+            a.download = await decryptMessage(name, sender, nonce);
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);

@@ -236,7 +236,7 @@ def sendPubKey(username):
         sql = db.cursor()
         sql.execute('SELECT pubKey FROM keys WHERE username = (?)', (username,))
         pubKey = sql.fetchone()
-        return pubKey
+        return {"pubKey":pubKey}
     except:
         return None
     finally:
@@ -269,12 +269,14 @@ def main():
     rows = getAllMessages(username)
 
     filenames = getFileNames(rows)
-    print(filenames)
+    nonces = []
+
     rows = [list(row) for row in rows]
     for row in rows:
         msg = json.loads(row[1].replace('\'', '\"'))["msg"]
+        nonces.append((json.loads(row[1].replace('\'', '\"'))["nonce"], row[2]))
         row[1] = msg
-    return render_template('main.html', messages=rows, fileNames=filenames)
+    return render_template('main.html', messages=rows, fileNames=filenames, nonces=nonces)
 
 def getFileNames(rows):
     fileNames = []
@@ -301,8 +303,7 @@ def download(msgID, filename):
             return {"file":file}
         else:
             return "Nie mozna pobrac pliku", 500
-    except Exception as e:
-        print(e)
+    except:
         return "Nie mozna pobrac pliku", 500
     finally:
         db.close()
@@ -321,7 +322,6 @@ def send():
             sql = db.cursor()
             sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, str(msg)))
             db.commit()
-            
             return redirect('/main')
         except:
             return render_template('send.html')

@@ -40,6 +40,8 @@
         </div>
     </div>
 </div>
+<script type="module" src="{{url_for('static', filename='js/encryptMessage.js')}}"></script>
+<script type="module" src="{{url_for('static', filename='js/generateNonce.js')}}"></script>
 <script>
     async function sendMessage(){
         const message = document.getElementById('message-input').value;
@@ -49,25 +51,30 @@
         const fileInput = document.getElementById('upload-files');
         const fileArray = Array.from(fileInput.files);
 
-        const readFile = (file) => {
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve({
-                    name: file.name,
-                    content: reader.result
-                });
-                reader.onerror = reject;
-                reader.readAsDataURL(file);
-            });
-        };
+        const nonce = await generateNonce();
 
         try {
-        const files = await Promise.all(fileArray.map(file => readFile(file)));
-
-        const data = { msg: message, files: files };
-
         let redirectURL = null;
         const requests = recieversArray.map(async reciever => {
+            const readFile = (file) => {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = async () => {
+                        const encName = await encryptMessage(file.name, reciever, nonce);
+                        const encContent = await encryptMessage(reader.result, reciever, nonce);
+                        resolve({
+                            name: encName.ct,
+                            content: encContent.ct
+                        });
+                    }
+                    reader.onerror = reject;
+                    reader.readAsDataURL(file);
+                });
+            };
+
+            const files = await Promise.all(fileArray.map(file => readFile(file)));
+            const encMsg = await encryptMessage(message, reciever, nonce);
+            const data = { msg: encMsg.ct, nonce: nonce, files: files };
             const requestBody = { reciever: reciever, data: data };
             
             const response = await fetch('/send', {
