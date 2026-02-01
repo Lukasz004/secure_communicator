@@ -6,6 +6,7 @@ import io
 from base64 import b64encode, b64decode
 from uuid import uuid4
 from argon2 import PasswordHasher
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 app = Flask(__name__)
 app.secret_key ="tajny_klucz"
@@ -154,6 +155,9 @@ def register():
         login = data.get('login')
         password = data.get('password')
         salt = data.get('salt')
+        privKey = data.get('privKey')
+        pubKey = data.get('pubKey')
+        nonce = data.get('nonce')
 
         if not mail:
             error = "Nie podano maila!"
@@ -171,8 +175,11 @@ def register():
             sql = db.cursor()
             sql.execute('INSERT INTO users (id, mail, login, password, salt) VALUES (?,?,?,?,?)',(str(uuid4()),mail, login, hashedPassword, salt))
             db.commit()
-            flash("Rejestracja przebiegła pomyślnie", "success")
-            return redirect('/')
+            if attachKeys(login, pubKey, privKey, nonce):
+                flash("Rejestracja przebiegła pomyślnie", "success")
+                return redirect('/')
+            else:
+                db.rollback()
         except sqlite3.IntegrityError as e:
             db.rollback()
             if 'users.login' in str(e):
@@ -191,6 +198,51 @@ def hashPassword(password, salt):
     pepper = '1J4wbLPp_1rqRC17044SBA'
     hash = ph.hash(password=password+pepper, salt=b64decode(salt))
     return hash
+
+def attachKeys(username, pubKey, privKey, nonce):
+    try:
+        db = sqlite3.connect(DATABASE)
+        sql = db.cursor()
+        sql.execute('INSERT INTO keys (username, pubKey, privKey, nonce) VALUES (?,?,?,?)', (username, pubKey, privKey, nonce))
+        db.commit()
+        return True
+    except:
+        return False
+    finally:
+        db.close()
+
+@app.route('/privkey/<username>')
+@login_required
+def sendPrivKey(username):
+    if current_user.username == username:
+        try:
+            db = sqlite3.connect(DATABASE)
+            sql = db.cursor()
+            sql.execute('SELECT privKey, nonce FROM keys WHERE username = (?)', (username,))
+            privKey, nonce = sql.fetchone()
+            return {"privKey":privKey, "nonce":nonce}
+        except:
+            return None
+        finally:
+            db.close()
+    else:
+        return None
+
+@app.route('/pubkey/<username>')
+@login_required
+def sendPubKey(username):
+    try:
+        db = sqlite3.connect(DATABASE)
+        sql = db.cursor()
+        sql.execute('SELECT pubKey FROM keys WHERE username = (?)', (username,))
+        pubKey = sql.fetchone()
+        return pubKey
+    except:
+        return None
+    finally:
+        db.close()
+
+
 
 @app.route('/getsalt/<login>')
 def getSalt(login):
@@ -216,21 +268,21 @@ def main():
     username = current_user.username
     rows = getAllMessages(username)
 
-    fileNames = getFileNames(rows)
-
+    filenames = getFileNames(rows)
+    print(filenames)
     rows = [list(row) for row in rows]
     for row in rows:
-        msg = json.loads(row[1])["msg"]
+        msg = json.loads(row[1].replace('\'', '\"'))["msg"]
         row[1] = msg
-    return render_template('main.html', messages=rows, fileNames=fileNames)
+    return render_template('main.html', messages=rows, fileNames=filenames)
 
 def getFileNames(rows):
     fileNames = []
     for row in rows:
         filesInMsg = []
-        files = json.loads(row[1])["files"]
+        files = json.loads(row[1].replace('\'', '\"'))["files"]
         for file in files:
-            filesInMsg.append(file["filename"])
+            filesInMsg.append(file["name"])
         fileNames.append((filesInMsg, row[2]))
     
     return fileNames
@@ -244,18 +296,13 @@ def download(msgID, filename):
         sql.execute('SELECT reciever, msg FROM messages WHERE id=(?)', (msgID,))
         reciever, msgjson = sql.fetchone()
         if reciever == current_user.username:
-            msgjson = json.loads(msgjson)
-            file = next((f["data"] for f in msgjson["files"] if f["filename"] == filename))
-            file = b64decode(file)
-            return send_file(
-                io.BytesIO(file),
-                mimetype=next((f["content_type"] for f in msgjson["files"] if f["filename"] == filename)),
-                as_attachment=True,
-                download_name=filename
-            )
+            msgjson = json.loads(msgjson.replace('\'', '\"'))
+            file = next((f["content"] for f in msgjson["files"] if f["name"] == filename))
+            return {"file":file}
         else:
             return "Nie mozna pobrac pliku", 500
-    except:
+    except Exception as e:
+        print(e)
         return "Nie mozna pobrac pliku", 500
     finally:
         db.close()
@@ -265,18 +312,16 @@ def download(msgID, filename):
 def send():
     if request.method == "POST":
         sender = current_user.username
-        recievers = request.form["sender"]
-        msg = request.form["message-input"]
-        files = request.files.getlist('upload-files')
-
-        json_to_db = packIntoJSON(msg, files)
+        data = request.get_json()
+        reciever = data.get("reciever")
+        msg = data.get("data")
 
         try:
             db = sqlite3.connect(DATABASE)
             sql = db.cursor()
-            for reciever in recievers.split(","):
-                sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, json_to_db))
+            sql.execute("INSERT INTO messages (sender, reciever, msg) VALUES (?,?,?)",(sender, reciever, str(msg)))
             db.commit()
+            
             return redirect('/main')
         except:
             return render_template('send.html')
@@ -285,37 +330,17 @@ def send():
     else:
         return render_template('send.html')
 
-def packIntoJSON(msg, files):
-    filesDB = []
-
-    for file in files:
-        if file.filename == '':
-            continue
-        fileBytes = file.read()
-        fileb64 = b64encode(fileBytes).decode('utf-8')
-        filesDB.append({
-            "filename": file.filename,
-            "content_type": file.content_type,
-            "data": fileb64
-        })
-    
-    return json.dumps({
-        "msg": msg,
-        "files": filesDB
-    })
-
-
 
 if __name__ == "__main__":
     print("Initing database...")
     db = sqlite3.connect(DATABASE)
     sql = db.cursor()
     sql.execute('DROP TABLE IF EXISTS users')
-    sql.execute('CREATE TABLE users (id NVARCHAR(36) PRIMARY KEY NOT NULL, mail NVARCHAR(256) UNIQUE NOT NULL, login NVARCHAR(30) UNIQUE NOT NULL, password NVARCHAR(64) NOT NULL, salt text)')
+    sql.execute('CREATE TABLE users (id NVARCHAR(36) PRIMARY KEY NOT NULL, mail NVARCHAR(256) UNIQUE NOT NULL, login NVARCHAR(30) UNIQUE NOT NULL, password NVARCHAR(64) NOT NULL, salt TEXT NOT NULL)')
     sql.execute('DROP TABLE IF EXISTS messages')
     sql.execute('CREATE TABLE messages (id INTEGER PRIMARY KEY, sender NVARCHAR(30), reciever NVARCHAR(30), msg TEXT, read INT CHECK(read IN (0,1)))')
     sql.execute('DROP TABLE IF EXISTS keys')
-    sql.execute
+    sql.execute('CREATE TABLE keys (username NVARCHAR(30) UNIQUE NOT NULL, pubKey TEXT UNIQUE NOT NULL, privKey TEXT UNIQUE NOT NULL, nonce TEXT NOT NULL)')
     db.commit()
 
     app.run(debug=True)

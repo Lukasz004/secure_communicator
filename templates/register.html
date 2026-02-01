@@ -29,9 +29,11 @@
         </div>
     </div>
 </div>
+<script type="module" src="{{url_for('static', filename='js/generateKeyPair.js')}}"></script>
 <script type="module" src="{{url_for('static', filename='js/generateKeys.js')}}"></script>
+<script type="module" src="{{url_for('static', filename='js/encryptPrivKey.js')}}"></script>
 <script>
-    function registerUser(){
+    async function registerUser(){
         const mail = document.getElementById('mail').value;
         const login = document.getElementById('login').value;
         const password = document.getElementById('password').value;
@@ -39,23 +41,30 @@
 
         const salt = self.crypto.getRandomValues(new Uint8Array(16));
 
-        generateKeys(password, salt).then(([encryptKey, signKey, salt]) =>{
-            fetch('/register', {
-                method: "POST",
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    mail: mail,
-                    login: login,
-                    password: signKey,
-                    salt: salt
-                })
+        const [encryptKey, signKey, saltRecived] = await generateKeys(password, salt)
+            
+        const [privKey, pubKey] = await generateKeyPair();
+
+        const [encryptedPrivKey, nonce] = await encryptPrivKey(privKey,encryptKey);
+
+        fetch('/register', {
+            method: "POST",
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                mail: mail,
+                login: login,
+                password: signKey,
+                salt: saltRecived,
+                pubKey: pubKey,
+                privKey: encryptedPrivKey,
+                nonce: nonce
+            })
             }).then(response =>{
                 if (response.redirected)
                     window.location.href = response.url;
             });
-        });
 
     }
 </script>

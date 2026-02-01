@@ -10,7 +10,7 @@
         <div class="user-info">
             <div>Zalogowano jako:</br>{{ current_user.username }}</div>
             <form action="/logout" method="GET" style="display: contents;">
-                <button type="submit">Wyloguj</button>
+                <button onClick="clearSessionStorage()" type="submit">Wyloguj</button>
             </form>
             
         </div>
@@ -71,6 +71,10 @@
     let msgID = null;
     const filenames = JSON.parse(document.getElementById('attachments').getAttribute('data-filenames'));
 
+    function clearSessionStorage(){
+        sessionStorage.clear();
+    }
+
     function displayMessage(element){
         const fullText = element.getAttribute('data-full-msg');
         msgID = element.getAttribute('data-msgID');
@@ -111,16 +115,42 @@
         if(!msgID || !filenames)
             container.innerHTML = '';
         const entry = filenames.find(item => item[1] == msgID);
-        if (entry){
-            container.innerHTML = 'Załączniki:';
-            console.log(entry[0]);
-            entry[0].forEach(name =>{
-               container.insertAdjacentHTML('beforeend', `<a href="/download/${msgID}/${name}">${name}</a> `);
+
+        if (entry) {
+            container.innerHTML = 'Załączniki: ';
+    
+            entry[0].forEach(name => {
+            const link = document.createElement('a');
+        
+            // 2. Ustaw tekst
+            link.textContent = name;
+        
+            link.style.cursor = 'pointer';
+            link.style.textDecoration = 'underline';
+            link.style.marginRight = '10px';
+            link.style.color = "blue";
+
+            link.onclick = () => downloadAttachment(msgID, name);
+        
+            container.appendChild(link);
             });
         }
-        else
-            document.getElementById('attachments').innerHTML = 'Brak załączników do wiadomości';
     }
+
+    function downloadAttachment(msgID, name) {
+    fetch(`/download/${msgID}/${name}`)
+        .then(response => response.json())
+        .then(data => {
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = data.file; 
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        })
+        .catch(err => console.error('Błąd:', err));
+}
 
 </script>
 {% endblock %}

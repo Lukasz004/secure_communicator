@@ -26,8 +26,9 @@
             </div>
 </div>
 <script type="module" src="{{url_for('static', filename='js/generateKeys.js')}}"></script>
+<script type="module" src="{{url_for('static', filename='js/decryptPrivKey.js')}}"></script>
 <script>
-    function loginUser(){
+    async function loginUser(){
         function base64ToByte(base64String) {
             const binaryString = atob(base64String);
             const bytes = new Uint8Array(binaryString.length);
@@ -40,25 +41,30 @@
         const login = document.getElementById('login').value;
         const password = document.getElementById('password').value;
 
-        fetch(`/getsalt/${login}`).then(response => response.json()).then(data => {
-            const salt = base64ToByte(data.salt[0])
-            generateKeys(password, salt).then(([encryptKey, signKey, salt]) =>{
-            fetch('/', {
-                method: "POST",
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    login: login,
-                    password: signKey,
-                    salt: salt
-                })
-            }).then(response =>{
-                if (response.redirected)
-                    window.location.href = response.url;
+        let response = await fetch(`/getsalt/${login}`);
+        let data = await response.json();
+        
+        const salt = base64ToByte(data.salt[0]);
+        const [encryptKey, signKey, saltRecieved] = await generateKeys(password, salt);
+        response = await fetch('/', {
+            method: "POST",
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                login: login,
+                password: signKey,
+                salt: saltRecieved
+            })
             });
-        });
-        });
+        if (response.redirected){
+            const response_url = response.url;
+            response = await fetch(`/privkey/${login}`);
+            data = await response.json();
+            const privKey = await decryptPrivKey(data.privKey, encryptKey, data.nonce);
+            sessionStorage.setItem('pk', privKey);
+            window.location.href = response_url;
+        };
     }
 </script>
 {% endblock %}

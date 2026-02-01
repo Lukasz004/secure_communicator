@@ -22,7 +22,7 @@
                 <form action="/main" method="GET" style="display: contents;">
                     <button type="submit" style="margin-left: auto;">Cofnij</button>
                 </form>
-                <button form="msg-input" style="margin-left: 10px; margin-right: 10px;" type="submit">Wyślij wiadomość</button>
+                <button onclick="sendMessage()" style="margin-left: 10px; margin-right: 10px;" type="submit">Wyślij wiadomość</button>
             </div>
             <form action="/send" method="POST" id="msg-input" enctype="multipart/form-data">
                 <div class="sender-reciver-panel">
@@ -30,7 +30,7 @@
                     <input name="sender" id="sender">
                 </div>
                     <div class="panel-center">
-                        <textarea name="message-input" class="message-input"></textarea>
+                        <textarea name="message-input" id="message-input" class="message-input"></textarea>
                     </div>
                 <div class="panel-bottom">
                     <label for="upload-files">Załączniki:</label>
@@ -40,4 +40,53 @@
         </div>
     </div>
 </div>
+<script>
+    async function sendMessage(){
+        const message = document.getElementById('message-input').value;
+        const recieversString = document.getElementById('sender').value;
+        const recieversArray = recieversString.split(",").map(reciever => reciever.trim());
+        
+        const fileInput = document.getElementById('upload-files');
+        const fileArray = Array.from(fileInput.files);
+
+        const readFile = (file) => {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve({
+                    name: file.name,
+                    content: reader.result
+                });
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        };
+
+        try {
+        const files = await Promise.all(fileArray.map(file => readFile(file)));
+
+        const data = { msg: message, files: files };
+
+        let redirectURL = null;
+        const requests = recieversArray.map(async reciever => {
+            const requestBody = { reciever: reciever, data: data };
+            
+            const response = await fetch('/send', {
+                method: "POST",
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(requestBody)
+            });
+
+            if (response.redirected)
+                redirectURL=response.url;
+        });
+
+        await Promise.all(requests);
+        if (redirectURL != null)
+            window.location.href = redirectURL;
+        
+    } catch (error) {
+        alert(`Błąd podczas wysyłania: ${error}`);
+    }
+}
+</script>
 {% endblock %}
