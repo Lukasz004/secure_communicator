@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+
+{% block head %}
+
+{% endblock %}
+
+{% block body %}
+<div class="main-container">
+    <div class="login-container">
+        <div style="font-weight: bold; font-size: 44px; margin-bottom: 20px;">Odzyskaj hasło</div>
+        Strona umożliwia odzyskanie hasła poprzez link odzyskujący wysyłany na adres email
+        <form action="/recover" method="POST" class="login-form">   
+            <input type="text" class="login-input" id="login" name="login" placeholder="login">
+            <button type="submit">Wyślij link resetujący</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

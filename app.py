@@ -11,9 +11,11 @@ import qrcode
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 import io
 import os
+import secrets
+import sys
 
 app = Flask(__name__)
-app.secret_key ="tajny_klucz"
+app.secret_key = os.getenv('SECRET_KEY')
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -156,6 +158,28 @@ def login():
             return "Błędne dane!", 400
     else:
         return render_template('index.html')
+
+@app.route('/recover', methods=['POST', 'GET'])
+def recover():
+    if request.method == 'POST':
+        login = request.form.get('login')
+        try:
+            db = sqlite3.connect(DATABASE)
+            sql = db.cursor()
+            sql.execute('SELECT mail, id FROM users WHERE login=(?)', (login,))
+            row = sql.fetchone()
+            if row:
+                email, id = row
+                onetimecode = secrets.token_urlsafe(32)
+                print(f"Użytkownik poprosił o zmianę hasła, wysłałbym mu link: mojadomena.pl/odzyskaj/{onetimecode} na adres e-mail: {email}", file=sys.stdout, flush=True)
+        except:
+            db.rollback()
+        finally:
+            db.close()
+        return redirect('/')
+    else:
+        return render_template('recover.html')
+        
 
 @app.route('/register', methods=['POST', 'GET'])
 def register():
