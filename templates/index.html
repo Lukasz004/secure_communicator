@@ -17,6 +17,7 @@
                 {% endwith %}
                 <input type="text" class="login-input" name="login" id="login" placeholder="login">
                 <input type="password" class="login-input" name="password" id="password" placeholder="hasło">
+                <input type="text" class="login-input" name="2fa" id="2fa" placeholder="kod 2fa">
                 <a id="regain-password">Odzyskaj hasło</a>
                 <button onclick="loginUser()">Zaloguj</button>
             </div>
@@ -40,8 +41,18 @@
 
         const login = document.getElementById('login').value;
         const password = document.getElementById('password').value;
+        const code2fa = document.getElementById('2fa').value;
+
+        if(!login || !password || !code2fa){
+            alert("Wprowadź dane!");
+            return;
+        }
 
         let response = await fetch(`/getsalt/${login}`);
+        if (response.status == 400){
+            response.text().then(msg => alert(msg));
+            return
+        }
         let data = await response.json();
         
         const salt = base64ToByte(data.salt[0]);
@@ -54,7 +65,8 @@
             body: JSON.stringify({
                 login: login,
                 password: signKey,
-                salt: saltRecieved
+                salt: saltRecieved,
+                code2fa: code2fa
             })
             });
         if (response.redirected){
@@ -65,6 +77,8 @@
             sessionStorage.setItem('pk', privKey);
             window.location.href = response_url;
         };
+        if (response.status == 400)
+            response.text().then(msg => alert(msg));
     }
 </script>
 {% endblock %}

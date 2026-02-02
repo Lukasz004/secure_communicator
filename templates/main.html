@@ -53,9 +53,11 @@
             </table>
         </div>
         <div class="right-panel">
-            <div class="panel-top">
+            <div style="display:flex; justify-content: space-between;" class="panel-top">
                 Treść wiadomości
-                <button style="display: none; margin-left: auto;" id="delete-button" onclick="deleteMessage(this)">Usuń wiadomość</button>
+                <div style="display: none; color: green;" id="verified">Wiadomość jest zweryfikowana</div>
+                <div style="display: none; color: red;" id="unverified">Wiadomość jest niezweryfikowana</div>
+                <button style="display: none;" id="delete-button" onclick="deleteMessage(this)">Usuń wiadomość</button>
             </div>
             <div id="view-message" class="panel-center">
                 Wybierz wiadomość do odczytania
@@ -118,22 +120,28 @@
         msgID = element.getAttribute('data-msgID');
         const nonce = nonces.find(item => item[1] == msgID);
         const sender = element.getAttribute('data-sender');
-        fullText = await decryptMessage(fullText, sender, nonce[0]);
-        document.getElementById('delete-button').style.display = 'block';
-        document.getElementById('view-message').innerText = fullText;
-        const previews = document.querySelectorAll('.msg-preview');
-        previews.forEach(p => p.style.backgroundColor = 'transparent');
-        element.style.backgroundColor = '#f0f0f0';
-        element.style.fontWeight = 'normal';
+        try{
+            fullText = await decryptMessage(fullText, sender, nonce[0]);
+            document.getElementById('delete-button').style.display = 'block';
+            document.getElementById('verified').style.display = 'block';
+            document.getElementById('view-message').innerText = fullText;
+            const previews = document.querySelectorAll('.msg-preview');
+            previews.forEach(p => p.style.backgroundColor = 'transparent');
+            element.style.backgroundColor = '#f0f0f0';
+            element.style.fontWeight = 'normal';
 
-        fetch('/markAsRead', {
-            method: "POST",
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({id: msgID})
-        });
-        await displayAttachments(sender, nonce[0]);
+            fetch('/markAsRead', {
+                method: "POST",
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({id: msgID})
+            });
+            await displayAttachments(sender, nonce[0]);
+            }
+        catch {
+           document.getElementById('unverified').style.display = 'block';
+        }
     }
 
     async function deleteMessage(element){

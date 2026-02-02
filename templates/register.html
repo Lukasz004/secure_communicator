@@ -9,21 +9,9 @@
     <div class="login-container">
         <div style="font-weight: bold; font-size: 44px; margin-bottom: 20px;">Rejestracja</div>
         <div class="login-form">   
-            {% if error == "Mail już istnieje" or error == "Nie podano maila!" %}
-            <div class="message message-error">{{error}}</div>
-            {% endif %}
             <input type="text" class="login-input" id="mail" name="mail" placeholder="mail">
-            {% if error == "Login już istnieje" or error == "Nie podano loginu!"%}
-            <div class="message message-error">{{error}}</div>
-            {% endif %}
             <input type="text" class="login-input" id="login" name="login" placeholder="login">
-            {% if error == "Nie podano hasła!" %}
-            <div class="message message-error">{{error}}</div>
-            {% endif %}
             <input type="password" class="login-input" id="password" name="password" placeholder="hasło">
-            {% if error == "Hasło się nie zgadza"%}
-            <div class="message message-error">{{error}}</div>
-            {% endif %}
             <input type="password" class="login-input" id="retype-password" name="retype-password" placeholder="powtórz hasło">
             <button onclick="registerUser()">Zarejestruj</button>
         </div>
@@ -33,37 +21,70 @@
 <script type="module" src="{{url_for('static', filename='js/generateKeys.js')}}"></script>
 <script type="module" src="{{url_for('static', filename='js/encryptPrivKey.js')}}"></script>
 <script>
+    function validatePassword(password) {
+        if (!password) return false;
+
+        const hasLower = /[a-z]/.test(password);
+        const hasUpper = /[A-Z]/.test(password);
+        const hasDigit = /[0-9]/.test(password);
+        const hasSpecial = /[!@#$%^&*]/.test(password);
+        const isLongEnough = password.length >= 10;
+
+        if (hasLower && hasUpper && (hasDigit || hasSpecial) && isLongEnough) {
+            return true;
+        } else {
+            return false;
+        }
+}
+    
     async function registerUser(){
         const mail = document.getElementById('mail').value;
         const login = document.getElementById('login').value;
         const password = document.getElementById('password').value;
         const retypedPassword = document.getElementById('retype-password').value;
 
-        const salt = self.crypto.getRandomValues(new Uint8Array(16));
+        if (retypedPassword !== password){
+            alert("Wpisane hasła nie są zgodne!");
+            return
+        }
 
-        const [encryptKey, signKey, saltRecived] = await generateKeys(password, salt)
+        if (!validatePassword(password)){
+            alert("Hasło nie spełnia wymagań! Hasło powinno mieć co najmniej 10 znaków i składać się z małej litery, wielkiej litery oraz liczby/znaku specjalnego");
+            return
+        }
             
-        const [privKey, pubKey] = await generateKeyPair();
 
+        const salt = self.crypto.getRandomValues(new Uint8Array(16));
+        const [encryptKey, signKey, saltRecived] = await generateKeys(password, salt);
+        const [privKey, pubKey] = await generateKeyPair();
         const [encryptedPrivKey, nonce] = await encryptPrivKey(privKey,encryptKey);
 
         fetch('/register', {
             method: "POST",
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                mail: mail,
-                login: login,
-                password: signKey,
-                salt: saltRecived,
-                pubKey: pubKey,
-                privKey: encryptedPrivKey,
-                nonce: nonce
+                mail: mail, login: login, password: signKey,
+                salt: saltRecived, pubKey: pubKey,
+                privKey: encryptedPrivKey, nonce: nonce
             })
-            }).then(response =>{
-                if (response.redirected)
-                    window.location.href = response.url;
+        }).then(response => {
+            if (response.status === 200) {
+                return response.json().then(data => {
+                    alert("Rejestracja przebiegła pomyślnie! Teraz dodaj 2FA");
+                    document.body.innerHTML = `
+                        <div class="main-container">
+                            <div class="login-container">
+                                <div style="font-weight: bold; font-size: 44px; margin-bottom: 20px;">2FA</div>
+                                <form action="/" class="login-form" method="GET">
+                                    <img src="data:image/png;base64,${data.qrcode}" alt="Kod QR 2FA" style="margin-bottom: 20px;"/>
+                                    <button type="submit">Przejdź dalej</button>
+                                </form>
+                            </div>
+                        </div>`;
+        });
+            } else if (response.status === 400) {
+                response.text().then(msg => alert(msg));
+            }
             });
 
     }

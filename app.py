@@ -1,12 +1,16 @@
-from flask import Flask, render_template, url_for, request, redirect, flash, send_file
+from flask import Flask, render_template, url_for, request, redirect, flash
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
 import sqlite3
 import json
-import io
+import re
 from base64 import b64encode, b64decode
 from uuid import uuid4
 from argon2 import PasswordHasher
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import pyotp
+import qrcode
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+import io
+import os
 
 app = Flask(__name__)
 app.secret_key ="tajny_klucz"
@@ -21,10 +25,11 @@ ph = PasswordHasher()
 
 
 class User(UserMixin):
-    def __init__(self, id, password, username):
+    def __init__(self, id, password, username, secret):
         self.id = id
         self.password = password
         self.username = username
+        self.secret = secret
 
 @login_manager.user_loader
 def user_loader(userid):
@@ -35,14 +40,14 @@ def getUser(id=None, username=None):
         try:
             db = sqlite3.connect(DATABASE)
             sql = db.cursor()
-            sql.execute('SELECT id, password FROM users WHERE login=(?)', (username,))
+            sql.execute('SELECT id, password, secret FROM users WHERE login=(?)', (username,))
             row = sql.fetchone()
             if row:
-                id, password = row
+                id, password, secret = row
             else:
                 return None
 
-            return User(id, password, username)
+            return User(id, password, username, secret)
         except:
             return None
         finally:
@@ -51,14 +56,14 @@ def getUser(id=None, username=None):
         try:
             db = sqlite3.connect(DATABASE)
             sql = db.cursor()
-            sql.execute('SELECT login, password FROM users WHERE id=(?)', (id,))
+            sql.execute('SELECT login, password, secret FROM users WHERE id=(?)', (id,))
             row = sql.fetchone()
             if row:
-                username, password = row
+                username, password, secret = row
             else:
                 return None
 
-            return User(id, password, username)
+            return User(id, password, username, secret)
         except:
             return None
         finally:
@@ -133,16 +138,22 @@ def login():
         login = data.get('login')
         password = data.get('password')
         salt = data.get('salt')
+        code2fa = data.get('code2fa')
 
         hashedPassword = hashPassword(password, salt)
         
         user = getUser(username=login)
         if user is not None and user.password == hashedPassword:
-            login_user(user)
-            return redirect('/main')
+            cipher = Cipher(algorithms.AES(b64decode(password)), modes.CBC(b64decode(salt)))
+            decryptor = cipher.decryptor()
+            secret2fa = (decryptor.update(b64decode(user.secret))+ decryptor.finalize()).decode('utf-8')
+            if verify_2fa(secret2fa, code2fa):
+                login_user(user)
+                return redirect('/main')
+            else:
+                return "Błędne dane!", 400 
         else:
-            flash("Błędne dane!", "error")
-            return render_template('index.html')
+            return "Błędne dane!", 400
     else:
         return render_template('index.html')
 
@@ -165,19 +176,31 @@ def register():
             error= "Nie podano loginu!"
         elif not password:
             error = "Nie podano hasła!"
+        elif not re.fullmatch(r".+@.+", mail):
+            error = "Mail jest nieprawidłowy!"
+        elif not re.fullmatch(r"[a-zA-Z0-9]+", login):
+            error= "Login nie spełnia wymagań!"
 
         if error:
-            return render_template('register.html', error=error)
+            return error, 400
 
         hashedPassword = hashPassword(password, salt)
+
+        secret2fa = pyotp.random_base32()
+
+        cipher = Cipher(algorithms.AES(b64decode(password)), modes.CBC(b64decode(salt)))
+        encryptor = cipher.encryptor()
+        encryptedSecret2fa = encryptor.update(secret2fa.encode('utf-8')) + encryptor.finalize()
+        b64secret2fa = b64encode(encryptedSecret2fa).decode('utf-8')
+
         try:
             db = sqlite3.connect(DATABASE)
             sql = db.cursor()
-            sql.execute('INSERT INTO users (id, mail, login, password, salt) VALUES (?,?,?,?,?)',(str(uuid4()),mail, login, hashedPassword, salt))
+            sql.execute('INSERT INTO users (id, mail, login, password, salt, secret) VALUES (?,?,?,?,?,?)',(str(uuid4()),mail, login, hashedPassword, salt, b64secret2fa))
             db.commit()
             if attachKeys(login, pubKey, privKey, nonce):
-                flash("Rejestracja przebiegła pomyślnie", "success")
-                return redirect('/')
+                qr = init2FA(secret2fa, login)
+                return {"status": "success", "qrcode": qr}, 200
             else:
                 db.rollback()
         except sqlite3.IntegrityError as e:
@@ -186,13 +209,26 @@ def register():
                 error = "Login już istnieje"
             elif 'users.mail' in str(e):
                 error = "Mail już istnieje"
-            return render_template('register.html', error=error)
+            return error, 400
         finally:
             db.close()
-        
     else:
         return render_template('register.html')
-    
+
+def init2FA(secret2FA, login):
+    uri = pyotp.totp.TOTP(secret2FA).provisioning_uri(
+        name=login,
+        issuer_name="Super apka"
+    )
+    img = qrcode.make(uri)
+    buffor = io.BytesIO()
+    img.save(buffor, format="PNG")
+    return b64encode(buffor.getvalue()).decode('utf-8')
+
+def verify_2fa(userSecret, token):
+    totp = pyotp.TOTP(userSecret)
+    return totp.verify(token)
+
 def hashPassword(password, salt):
     #16 bytes pepper was created using token_urlsafe function from secrets lib
     pepper = '1J4wbLPp_1rqRC17044SBA'
@@ -251,9 +287,12 @@ def getSalt(login):
         sql = db.cursor()
         sql.execute('SELECT salt FROM users WHERE login=(?)', (login,))
         salt = sql.fetchone()
-        return {"salt":salt}
+        if salt:
+            return {"salt":salt}
+        else:
+            return "Błędne dane!", 400
     except:
-        return "Nie można pobrać soli", 500
+        return "Błędne dane!", 400
     finally:
         db.close()
     
@@ -332,16 +371,14 @@ def send():
 
 
 if __name__ == "__main__":
-    print("Initing database...")
-    db = sqlite3.connect(DATABASE)
-    sql = db.cursor()
-    sql.execute('DROP TABLE IF EXISTS users')
-    sql.execute('CREATE TABLE users (id NVARCHAR(36) PRIMARY KEY NOT NULL, mail NVARCHAR(256) UNIQUE NOT NULL, login NVARCHAR(30) UNIQUE NOT NULL, password NVARCHAR(64) NOT NULL, salt TEXT NOT NULL)')
-    sql.execute('DROP TABLE IF EXISTS messages')
-    sql.execute('CREATE TABLE messages (id INTEGER PRIMARY KEY, sender NVARCHAR(30), reciever NVARCHAR(30), msg TEXT, read INT CHECK(read IN (0,1)))')
-    sql.execute('DROP TABLE IF EXISTS keys')
-    sql.execute('CREATE TABLE keys (username NVARCHAR(30) UNIQUE NOT NULL, pubKey TEXT UNIQUE NOT NULL, privKey TEXT UNIQUE NOT NULL, nonce TEXT NOT NULL)')
-    db.commit()
-
-    app.run(debug=True)
-
+    if not os.path.isfile(DATABASE):
+        print("Initing database...")
+        db = sqlite3.connect(DATABASE)
+        sql = db.cursor()
+        sql.execute('DROP TABLE IF EXISTS users')
+        sql.execute('CREATE TABLE users (id NVARCHAR(36) PRIMARY KEY NOT NULL, mail NVARCHAR(256) UNIQUE NOT NULL, login NVARCHAR(30) UNIQUE NOT NULL, password NVARCHAR(64) NOT NULL, salt TEXT NOT NULL, secret TEXT NOT NULL)')
+        sql.execute('DROP TABLE IF EXISTS messages')
+        sql.execute('CREATE TABLE messages (id INTEGER PRIMARY KEY, sender NVARCHAR(30), reciever NVARCHAR(30), msg TEXT, read INT CHECK(read IN (0,1)))')
+        sql.execute('DROP TABLE IF EXISTS keys')
+        sql.execute('CREATE TABLE keys (username NVARCHAR(30) UNIQUE NOT NULL, pubKey TEXT UNIQUE NOT NULL, privKey TEXT UNIQUE NOT NULL, nonce TEXT NOT NULL)')
+        db.commit()
